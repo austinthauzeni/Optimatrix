@@ -1,0 +1,86 @@
+version: '3.8'
+
+services:
+  web:
+    build: 
+      context: .
+      dockerfile: docker/Dockerfile
+    command: gunicorn core.wsgi:application --bind 0.0.0.0:8000
+    volumes:
+      - ./src:/app
+      - recordings_volume:/app/recordings
+      - asterisk_queue_log:/var/log/asterisk
+    environment:
+      - DJANGO_SETTINGS_MODULE=core.settings.docker
+      - DJANGO_ENV=docker
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+      - redis
+    networks:
+      - optimax_network
+
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: optimax
+      MYSQL_ROOT_PASSWORD: optimax_root_password
+      MYSQL_USER: optimax_user
+      MYSQL_PASSWORD: optimax_password
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "3306:3306"
+    networks:
+      - optimax_network
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - optimax_network
+
+  celery_worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    command: celery -A background_jobs worker --loglevel=info
+    volumes:
+      - ./src:/app
+      - recordings_volume:/app/recordings
+    environment:
+      - DJANGO_SETTINGS_MODULE=core.settings.docker
+      - DJANGO_ENV=docker
+    depends_on:
+      - db
+      - redis
+    networks:
+      - optimax_network
+
+  celery_beat:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    command: celery -A background_jobs beat --loglevel=info
+    volumes:
+      - ./src:/app
+    environment:
+      - DJANGO_SETTINGS_MODULE=core.settings.docker
+      - DJANGO_ENV=docker
+    depends_on:
+      - db
+      - redis
+    networks:
+      - optimax_network
+
+volumes:
+  db_data:
+  recordings_volume:
+  asterisk_queue_log:
+
+networks:
+  optimax_network:
+    driver: bridge
